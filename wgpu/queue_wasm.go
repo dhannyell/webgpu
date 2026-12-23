@@ -51,16 +51,17 @@ func (g *Queue) TryWriteTexture(destination *TexelCopyTextureInfo, data []byte, 
 // "wasm" variable. The writes then read straight from the wasm memory, otherwise
 // the data is copied into a JavaScript Uint8Array first.
 var hasWasmGlobal = sync.OnceValue(func() bool {
-	return js.Global().Call("eval", `typeof wasm !== "undefined" && !!wasm?.instance?.exports?.mem`).Bool()
+	return js.Global().Call("eval", `typeof wasm !== "undefined" && !!(wasm?.instance?.exports?.mem ?? wasm?.instance?.exports?.memory)`).Bool()
 })
 
+// Go exports the memory as "mem" and TinyGo as "memory".
 var queueWriteBuffer js.Value
 var queueWriteTexture js.Value
 
 func init() {
 	queueWriteBuffer = js.Global().Call("eval", `
 		(queue, buf, offset, addr, x, n) => {
-			const mem = wasm.instance.exports.mem.buffer;
+			const mem = (wasm.instance.exports.mem ?? wasm.instance.exports.memory).buffer;
 			const data = new Uint8ClampedArray(mem, addr, n);
 			return queue.writeBuffer(buf, offset, data, x, n);
 		} 
@@ -68,7 +69,7 @@ func init() {
 
 	queueWriteTexture = js.Global().Call("eval", `
 		(queue, tex, addr, n, layout, writeSize) => {
-			const mem = wasm.instance.exports.mem.buffer;
+			const mem = (wasm.instance.exports.mem ?? wasm.instance.exports.memory).buffer;
 			const data = new Uint8ClampedArray(mem, addr, n);
 			return queue.writeTexture(tex, data, layout, writeSize);
 		} 
