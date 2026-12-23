@@ -2,6 +2,13 @@
 
 package wgpu
 
+import (
+	"slices"
+	"syscall/js"
+
+	"github.com/dhannyell/webgpu/jsx"
+)
+
 // GetQueue returns a Queue as described:
 // https://gpuweb.github.io/gpuweb/#dom-gpudevice-queue
 func (g *Device) GetQueue() *Queue {
@@ -127,6 +134,31 @@ func (g *Device) GetLimits() Limits {
 	return limitsFromJS(g.jsValue.Get("limits"))
 }
 
+// Poll reports whether every MapAsync and OnSubmittedWorkDone callback has run.
+// With wait it first blocks until they have. Never wait inside a JavaScript
+// callback such as requestAnimationFrame: the browser settles the promises only
+// after that callback returns, so the program would deadlock.
 func (g *Device) Poll(wait bool, wrappedSubmissionIndex *uint64) (queueEmpty bool) {
-	return false // no-op
+	for wait && len(pendingCallbacks) > 0 {
+		<-pendingCallbacks[0]
+	}
+	return len(pendingCallbacks) == 0
+}
+
+// pendingCallbacks holds one channel per callback that has not run yet. Each
+// channel closes after its callback returns, which is what Device.Poll waits on.
+var pendingCallbacks []chan struct{}
+
+// notifyLater runs callback once the promise settles, without blocking.
+func notifyLater(promise js.Value, callback func(ok bool)) {
+	done := make(chan struct{})
+	pendingCallbacks = append(pendingCallbacks, done)
+	jsx.Then(promise, func(_ js.Value, ok bool) {
+		defer func() {
+			i := slices.Index(pendingCallbacks, done)
+			pendingCallbacks = slices.Delete(pendingCallbacks, i, i+1)
+			close(done)
+		}()
+		callback(ok)
+	})
 }

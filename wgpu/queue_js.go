@@ -4,8 +4,6 @@ package wgpu
 
 import (
 	"syscall/js"
-
-	"github.com/dhannyell/webgpu/jsx"
 )
 
 // Submit as described:
@@ -17,10 +15,17 @@ func (g *Queue) Submit(commandBuffers ...*CommandBuffer) SubmissionIndex {
 
 // OnSubmittedWorkDone as described:
 // https://gpuweb.github.io/gpuweb/#dom-gpuqueue-onsubmittedworkdone
+//
+// It returns at once. The callback runs from the browser event loop and must
+// not block on another promise.
 func (g *Queue) OnSubmittedWorkDone(callback QueueWorkDoneCallback) {
-	// TODO should probably just schedule the callback using .then
-	jsx.Await(g.jsValue.Call("onSubmittedWorkDone"))
-	callback(QueueWorkDoneStatusSuccess)
+	notifyLater(g.jsValue.Call("onSubmittedWorkDone"), func(ok bool) {
+		if ok {
+			callback(QueueWorkDoneStatusSuccess)
+		} else {
+			callback(QueueWorkDoneStatusError)
+		}
+	})
 }
 
 // GetTimestampPeriod always returns 1: browsers resolve timestamp queries in
