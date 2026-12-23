@@ -3,11 +3,11 @@ module github.com/dhannyell/webgpu
 go 1.25
 
 require (
-	github.com/dhannyell/webgpu/libs-android v0.0.0-20260905020343-c4069cac051c
-	github.com/dhannyell/webgpu/libs-darwin v0.0.0-20260905020352-092624e3a385
-	github.com/dhannyell/webgpu/libs-ios v0.0.0-20260905020358-fb13dc722108
-	github.com/dhannyell/webgpu/libs-linux v0.0.0-20260905020403-4ea5c475cbbd
-	github.com/dhannyell/webgpu/libs-windows v0.0.0-20260905020407-128027db48f4
+	github.com/dhannyell/webgpu/libs-android v0.0.0-20261223045547-348c0bc2c602
+	github.com/dhannyell/webgpu/libs-darwin v0.0.0-20261223045547-8f6e41c5687b
+	github.com/dhannyell/webgpu/libs-ios v0.0.0-20261223045547-6bc1645bb1be
+	github.com/dhannyell/webgpu/libs-linux v0.0.0-20261223045548-58e2b74611ce
+	github.com/dhannyell/webgpu/libs-windows v0.0.0-20261223045548-6c9e3caca7d7
 	github.com/go-gl/glfw/v3.4/glfw v0.1.0-pre.1.0.20260628091122-0bd588dc30cf
 	github.com/stretchr/testify v1.11.1
 )

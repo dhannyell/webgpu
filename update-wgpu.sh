@@ -30,11 +30,15 @@ function download-and-extract {
       pushd zips
 
         for ZIP in *.zip ; do
-          if [[ "$ZIP" = *-x86_64-msvc-* || "$ZIP" = *-aarch64-simulator-* ]] ; then
+          if [[ "$ZIP" = *-x86_64-msvc-* ]] ; then
             continue
           fi
 
           ARCH=$(cut -d- -f2-3 <<< "$ZIP")
+          if [[ "$ZIP" = *-aarch64-simulator-* ]] ; then
+            # the iOS simulator on Apple silicon, not the device (ios-aarch64)
+            ARCH="$ARCH-simulator"
+          fi
           mkdir "$ARCH"
           pushd "$ARCH"
             unzip ../"$ZIP"
@@ -62,7 +66,8 @@ function fetch-libs-repository {
 
     for SYSTEM in $SYSTEMS ; do
       git -C repo fetch origin libs-"$SYSTEM"
-      git -C repo switch libs-"$SYSTEM"
+      # start from the remote branch, it may have commits from merged pull requests
+      git -C repo switch -C libs-"$SYSTEM" origin/libs-"$SYSTEM"
     done
   popd
 }
@@ -72,6 +77,51 @@ function push-libs-repository {
   for SYSTEM in $SYSTEMS ; do
     git -C libs/repo push origin libs-"$SYSTEM"
   done
+}
+
+# Since Go 1.27.4 and 1.26.11 (CVE-2026-97038), cgo refuses libraries with LLVM bitcode
+# sections, .drectve directives it can not verify, or objects without sections.
+# Rust puts all of these into the archive, none are needed to link it.
+function strip-for-go() {
+  local FILE="$1"
+  local TARGET="$2"
+
+  local ARGS=(
+    --remove-section=.llvmbc --remove-section=.llvmcmd
+    --remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline
+  )
+
+  if [[ "$FILE" = *.lib ]] ; then
+    # llvm-objcopy can not rewrite MSVC libraries because of their import members, so
+    # strip the objects one by one and replace them in place. Extracting everything would
+    # lose import members, many of them share a name.
+    local TMP
+    TMP=$(mktemp -d)
+    (
+      cd "$TMP"
+      llvm-ar x "$OLDPWD/$FILE" $(llvm-ar t "$OLDPWD/$FILE" | grep '\.o$')
+      for OBJ in *.o ; do
+        llvm-objcopy "${ARGS[@]}" "$OBJ"
+      done
+      llvm-ar r --format=coff "$OLDPWD/$FILE" *.o
+    )
+    rm -rf "$TMP"
+    return
+  fi
+
+  if [[ "$TARGET" = windows ]] ; then
+    # only holds -exclude-symbols, which matters when exporting from a DLL
+    ARGS+=(--remove-section=.drectve)
+  fi
+
+  llvm-objcopy "${ARGS[@]}" "$FILE"
+
+  # empty split dwarf objects
+  local DWO
+  DWO=$(llvm-ar t "$FILE" | grep '\.dwo$' || true)
+  if [[ -n "$DWO" ]] ; then
+    llvm-ar d "$FILE" $DWO
+  fi
 }
 
 # copy files into target directories
@@ -93,6 +143,7 @@ function copy-to-target() {
   # copy lib to branch
   mkdir -p libs/repo/libs-"$TARGET"/"$ARCH"
   cp $ZIPS/zips/"$ZIP"/lib/"$LIB" libs/repo/libs-"$TARGET"/"$ARCH"
+  strip-for-go libs/repo/libs-"$TARGET"/"$ARCH"/"$LIB" "$TARGET"
   git -C libs/repo add libs-"$TARGET"/"$ARCH"
 
   # commit the file if something has changed
@@ -111,6 +162,11 @@ wgpu.h linguist-vendored
 EOF
 }
 
+if ! command -v llvm-objcopy >/dev/null ; then
+  echo "llvm-objcopy and llvm-ar are required, try: nix shell nixpkgs#llvm -c $0" >&2
+  exit 1
+fi
+
 download-and-extract
 
 fetch-libs-repository
@@ -119,6 +175,7 @@ copy-to-target "macos-aarch64"    "darwin"    "arm64"   libwgpu_native.a
 copy-to-target "macos-x86_64"     "darwin"    "amd64"   libwgpu_native.a
 copy-to-target "ios-aarch64"      "ios"       "arm64"   libwgpu_native.a
 copy-to-target "ios-x86_64"       "ios"       "amd64"   libwgpu_native.a
+copy-to-target "ios-aarch64-simulator" "ios" "arm64-simulator" libwgpu_native.a
 copy-to-target "windows-aarch64"  "windows"   "arm64"   wgpu_native.lib
 copy-to-target "windows-x86_64"   "windows"   "amd64"   libwgpu_native.a
 copy-to-target "windows-i686"     "windows"   "386"     wgpu_native.lib
@@ -140,5 +197,7 @@ done
 # re-generate enums & bindings
 go generate ./wgpu
 
-git add go.mod go.sum wgpu/lib/
+sed -i "s/^Current upstream version: .*/Current upstream version: $VERSION/" README.md
+
+git add go.mod go.sum wgpu/lib/ README.md
 git commit -m "chore: update wgpu to $VERSION"
