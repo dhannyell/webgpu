@@ -4,8 +4,6 @@ package wgpu
 
 import (
 	"syscall/js"
-
-	"github.com/oliverbestmann/webgpu/jsx"
 )
 
 // Destroy as described:
@@ -33,21 +31,20 @@ func (p *Buffer) GetUsage() BufferUsage {
 	return BufferUsage(p.jsValue.Get("usage").Int())
 }
 
+// TryMapAsync returns before the buffer is mapped, as on native. The callback
+// runs from the browser event loop; Device.Poll(true, nil) waits for it. The
+// callback must not block on another promise, such as Adapter.RequestDevice.
 func (g *Buffer) TryMapAsync(mode MapMode, offset uint64, size uint64, callback BufferMapCallback) (err error) {
 	defer handleJsException(&err)
 
-	// mapAsync will just return a promise
 	promise := g.jsValue.Call("mapAsync", uint32(mode), offset, size)
-
-	// TODO probably better to use .Then(...) on the promise
-	//  to schedule the callback some time in the future and not to block here
-	_, ok := jsx.Await(promise)
-	if !ok {
-		callback(MapAsyncStatusError)
-		return
-	}
-
-	callback(MapAsyncStatusSuccess)
+	notifyLater(promise, func(ok bool) {
+		if ok {
+			callback(MapAsyncStatusSuccess)
+		} else {
+			callback(MapAsyncStatusError)
+		}
+	})
 	return
 }
 
