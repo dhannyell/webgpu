@@ -92,3 +92,36 @@ func TestLabelCacheIsBounded(t *testing.T) {
 		t.Fatalf("cache has %d entries, want %d", len(labelStrings), maxLabelStrings)
 	}
 }
+
+func TestCallbacksDoNotBlockTheEventLoop(t *testing.T) {
+	// Each promise settles after the animation frame, as the browser does.
+	fake := js.Global().Call("eval", `({
+		mapAsync: () => new Promise((resolve, reject) => setTimeout(reject, 5, "lost")),
+		onSubmittedWorkDone: () => new Promise(resolve => setTimeout(resolve, 5)),
+	})`)
+	buffer, queue := &Buffer{jsValue: fake}, &Queue{jsValue: fake}
+
+	var mapped MapAsyncStatus
+	var submitted QueueWorkDoneStatus
+	frameDone := make(chan bool, 1)
+	frame := js.FuncOf(func(js.Value, []js.Value) any {
+		if err := buffer.TryMapAsync(MapModeRead, 0, 8, func(s MapAsyncStatus) { mapped = s }); err != nil {
+			t.Error(err)
+		}
+		queue.OnSubmittedWorkDone(func(s QueueWorkDoneStatus) { submitted = s })
+		frameDone <- (&Device{}).Poll(false, nil)
+		return nil
+	})
+	defer frame.Release()
+	js.Global().Call("setTimeout", frame, 0)
+
+	if <-frameDone {
+		t.Error("Poll(false) reports no work while two callbacks are pending")
+	}
+	if !(&Device{}).Poll(true, nil) {
+		t.Error("Poll(true) returned with callbacks pending")
+	}
+	if mapped != MapAsyncStatusError || submitted != QueueWorkDoneStatusSuccess {
+		t.Errorf("mapped = %v, submitted = %v", mapped, submitted)
+	}
+}

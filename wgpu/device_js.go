@@ -127,6 +127,13 @@ func (g *Device) GetLimits() Limits {
 	return limitsFromJS(g.jsValue.Get("limits"))
 }
 
+// Poll reports whether every MapAsync and OnSubmittedWorkDone callback has run.
+// With wait it first blocks until they have. Never wait inside a JavaScript
+// callback such as requestAnimationFrame: the browser settles the promises only
+// after that callback returns, so the program would deadlock.
 func (g *Device) Poll(wait bool, wrappedSubmissionIndex *uint64) (queueEmpty bool) {
-	return false // no-op
+	for wait && len(pendingCallbacks) > 0 {
+		<-pendingCallbacks[0]
+	}
+	return len(pendingCallbacks) == 0
 }
