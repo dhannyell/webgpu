@@ -4,18 +4,7 @@ package wgpu
 
 import (
 	"errors"
-
-	_ "github.com/dhannyell/webgpu/libs-android"
-
-	_ "github.com/dhannyell/webgpu/libs-darwin"
-
-	_ "github.com/dhannyell/webgpu/libs-ios"
-
-	_ "github.com/dhannyell/webgpu/libs-linux"
-
 	"runtime"
-
-	_ "github.com/dhannyell/webgpu/libs-windows"
 )
 
 /*
@@ -32,7 +21,8 @@ import (
 
 // iOS
 #cgo ios,amd64 CFLAGS: -I${SRCDIR}/lib/ios/amd64
-#cgo ios,arm64 CFLAGS: -I${SRCDIR}/lib/ios/arm64
+#cgo ios,arm64,!iossimulator CFLAGS: -I${SRCDIR}/lib/ios/arm64
+#cgo ios,arm64,iossimulator CFLAGS: -I${SRCDIR}/lib/ios/arm64-simulator
 
 // Darwin
 #cgo darwin,!ios,amd64 CFLAGS: -I${SRCDIR}/lib/darwin/amd64
